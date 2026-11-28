@@ -22,6 +22,11 @@
             android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:text="음악만 받기 (mp3)" android:layout_marginTop="8dp" />
 
+        <CheckBox
+            android:id="@+id/playlistAll"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="재생목록 전체 받기 (최대 100개)" />
+
         <Button
             android:id="@+id/download"
             android:layout_width="match_parent" android:layout_height="56dp"

@@ -56,6 +56,7 @@ class DownloadService : Service() {
         val url = intent?.getStringExtra("url")
         if (url == null || state.running) return START_NOT_STICKY
         val audio = intent.getBooleanExtra("audio", false)
+        val playlist = intent.getBooleanExtra("playlist", false)
 
         publish(State("준비 중…", 0, running = true))
         val wl = getSystemService(PowerManager::class.java)
@@ -65,23 +66,38 @@ class DownloadService : Service() {
         thread {
             val dir = File(cacheDir, "dl").apply { deleteRecursively(); mkdirs() }
             var result: State
+            val saved = mutableListOf<String>()
+            // 받은 파일을 Download/VideoDL(/재생목록이름) 으로 옮김
+            fun flush() {
+                for (f in Downloader.finishedFiles(dir)) {
+                    val sub = f.parentFile?.takeIf { it != dir }?.name ?: ""
+                    try { saved += Downloader.saveToDownloads(applicationContext, f, sub); f.delete() } catch (_: Exception) { }
+                }
+            }
             try {
                 Downloader.ensureInit(applicationContext) { update(it, 0) }
                 update("영상 정보 확인 중…", 0)
-                val req = Downloader.buildRequest(applicationContext, url, audio, dir)
-                YoutubeDL.getInstance().execute(req, "job") { p, eta, _ ->
-                    update("다운로드 중 ${p.toInt()}%  (남은 시간 약 ${eta}초)", p.toInt())
+                val req = Downloader.buildRequest(applicationContext, url, audio, dir, playlist)
+                var item = ""
+                val itemRe = Regex("""Downloading item (\d+) of (\d+)""")
+                YoutubeDL.getInstance().execute(req, "job") { p, eta, line ->
+                    itemRe.find(line)?.let {
+                        item = "[${it.groupValues[1]}/${it.groupValues[2]}] "
+                        thread { synchronized(saved) { flush() } }   // 앞 곡은 바로 저장
+                    }
+                    update("${item}다운로드 중 ${p.toInt()}%  (남은 시간 약 ${eta}초)", p.toInt())
                 }
                 update("저장 중…", 100)
-                val saved = dir.listFiles()?.filter { it.isFile }
-                    ?.map { Downloader.saveToDownloads(applicationContext, it) } ?: emptyList()
+                synchronized(saved) { flush() }
                 result = if (saved.isEmpty()) State("파일을 찾지 못했어요", done = true, failed = true)
-                else State("완료! 내 파일 > 다운로드 > VideoDL\n\n" + saved.joinToString("\n"), 100, done = true)
+                else State("완료! ${saved.size}개 → 내 파일 > 다운로드 > VideoDL\n\n" + saved.takeLast(30).joinToString("\n"), 100, done = true)
             } catch (e: Exception) {
                 val msg = e.message ?: e.toString()
                 val log = msg + "\n\n" + Downloader.diagnose(applicationContext, msg)
                 val tail = log.lines().filter { !it.startsWith("[debug] ") }.takeLast(25).joinToString("\n")
-                result = State("실패 ('로그 복사' 눌러서 보내주세요)\n\n$tail", done = true, failed = true, log = log)
+                synchronized(saved) { flush() }   // 실패해도 이미 받은 건 살림
+                val got = if (saved.isNotEmpty()) "${saved.size}개는 저장됨\n" else ""
+                result = State("실패 ('로그 복사' 눌러서 보내주세요)\n$got\n$tail", done = true, failed = saved.isEmpty() || !playlist, log = log)
             } finally {
                 dir.deleteRecursively()
                 if (wl.isHeld) wl.release()

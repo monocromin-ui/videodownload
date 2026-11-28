@@ -34,10 +34,20 @@ object Downloader {
         return if (f.exists()) f.absolutePath else null
     }
 
-    fun buildRequest(ctx: Context, url: String, audio: Boolean, dir: File): YoutubeDLRequest {
+    fun isPlaylistUrl(url: String) = Regex("[?&]list=").containsMatchIn(url)
+
+    fun buildRequest(ctx: Context, url: String, audio: Boolean, dir: File, playlist: Boolean = false): YoutubeDLRequest {
         val req = YoutubeDLRequest(url)
-        req.addOption("-o", dir.absolutePath + "/%(title).150B.%(ext)s")
-        req.addOption("--no-playlist")
+        if (playlist) {
+            // 재생목록 이름 폴더 안에 "001 - 제목.mp4" 형태로 저장
+            req.addOption("-o", dir.absolutePath + "/%(playlist_title|재생목록).80B/%(playlist_index|0)03d - %(title).120B.%(ext)s")
+            req.addOption("--yes-playlist")
+            req.addOption("--ignore-errors")          // 한 곡 실패해도 나머지 계속
+            req.addOption("--playlist-end", "100")    // 믹스(RD…)는 끝이 없어서 최대 100개
+        } else {
+            req.addOption("-o", dir.absolutePath + "/%(title).150B.%(ext)s")
+            req.addOption("--no-playlist")
+        }
         req.addOption("--no-mtime")
         req.addOption("--retries", "5")
         req.addOption("--fragment-retries", "5")
@@ -54,13 +64,19 @@ object Downloader {
     }
 
     /** 앱 캐시에 받은 파일을 공용 Download/VideoDL 폴더로 복사 (권한 불필요, Android 10+) */
-    fun saveToDownloads(ctx: Context, f: File): String {
+    /** 다 받아진 파일만 (작업 중 임시파일 제외) */
+    fun finishedFiles(dir: File): List<File> = dir.walkTopDown().filter {
+        it.isFile && it.extension !in setOf("part", "ytdl", "temp") &&
+            !Regex("""\.f\d+\.\w+$""").containsMatchIn(it.name) && ".temp." !in it.name
+    }.toList()
+
+    fun saveToDownloads(ctx: Context, f: File, sub: String = ""): String {
         val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase())
             ?: "application/octet-stream"
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, f.name)
             put(MediaStore.MediaColumns.MIME_TYPE, mime)
-            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/VideoDL")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/VideoDL" + (if (sub.isNotEmpty()) "/$sub" else ""))
         }
         val uri = ctx.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
             ?: throw Exception("저장 위치를 만들 수 없어요")

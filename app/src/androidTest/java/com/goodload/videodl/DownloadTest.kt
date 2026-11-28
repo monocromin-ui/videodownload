@@ -16,7 +16,7 @@ class DownloadTest {
 
     private fun log(msg: String) = msg.chunked(3000).forEach { Log.i("VideoDLTest", it) }
 
-    private fun run(url: String, audio: Boolean) {
+    private fun run(url: String, audio: Boolean, playlist: Boolean = false) {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         YoutubeDL.getInstance().init(ctx)
         FFmpeg.getInstance().init(ctx)
@@ -27,7 +27,7 @@ class DownloadTest {
         log("qjs: " + Downloader.qjsPath(ctx))
 
         val dir = File(ctx.cacheDir, "test-$audio").apply { deleteRecursively(); mkdirs() }
-        val req = Downloader.buildRequest(ctx, url, audio, dir)
+        val req = Downloader.buildRequest(ctx, url, audio, dir, playlist)
         try {
             val r = YoutubeDL.getInstance().execute(req, "test-$audio")
             log("OUT:\n" + r.out)
@@ -39,7 +39,7 @@ class DownloadTest {
                 url.contains("youtu") && (e.message ?: "").contains("not a bot"))
             throw e
         }
-        val files = dir.listFiles()?.filter { it.isFile } ?: emptyList()
+        val files = Downloader.finishedFiles(dir)
         files.forEach { log("RESULT FILE: ${it.name} ${it.length()} bytes") }
         assertTrue("no output file", files.any { it.length() > 100_000 })
     }
@@ -61,6 +61,10 @@ class DownloadTest {
         log("SERVICE RESULT: ${s.text}\n${s.log}")
         assertTrue("service failed: ${s.text}", s.done && !s.failed)
     }
+
+    // 4) 재생목록 모드 옵션 검증 (YouTube 재생목록은 CI에서 봇차단 → 건너뜀)
+    @Test fun youtubePlaylist() = run("https://youtube.com/playlist?list=RDiX-QaNzd-0Y&playnext=1", true, true)
+    @Test fun genericPlaylistMode() = run("https://www.w3schools.com/html/mov_bbb.mp4", false, true)
 
     @Test fun genericAudio() = run("https://www.w3schools.com/html/mov_bbb.mp4", true)
 }

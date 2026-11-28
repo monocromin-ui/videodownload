@@ -19,6 +19,7 @@ class MainActivity : Activity() {
 
     private lateinit var urlInput: EditText
     private lateinit var audioOnly: CheckBox
+    private lateinit var playlistAll: CheckBox
     private lateinit var downloadBtn: Button
     private lateinit var progress: ProgressBar
     private lateinit var status: TextView
@@ -28,6 +29,13 @@ class MainActivity : Activity() {
         setContentView(R.layout.activity_main)
         urlInput = findViewById(R.id.url)
         audioOnly = findViewById(R.id.audioOnly)
+        playlistAll = findViewById(R.id.playlistAll)
+        // 링크에 list= 가 있으면 재생목록 받기 자동 체크
+        urlInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(e: android.text.Editable?) { playlistAll.isChecked = Downloader.isPlaylistUrl(e.toString()) }
+            override fun beforeTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+            override fun onTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+        })
         downloadBtn = findViewById(R.id.download)
         progress = findViewById(R.id.progress)
         status = findViewById(R.id.status)
@@ -86,7 +94,8 @@ class MainActivity : Activity() {
         if (url.isEmpty()) { toast("링크를 입력하세요"); return }
         if (DownloadService.state.running) { toast("이미 다운로드 중입니다"); return }
         startForegroundService(Intent(this, DownloadService::class.java)
-            .putExtra("url", url).putExtra("audio", audioOnly.isChecked))
+            .putExtra("url", url).putExtra("audio", audioOnly.isChecked)
+            .putExtra("playlist", playlistAll.isChecked))
         render(DownloadService.State("시작하는 중…", 0, running = true))
     }
 
